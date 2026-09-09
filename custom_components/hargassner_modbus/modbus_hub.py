@@ -8,6 +8,13 @@ import struct
 
 from pymodbus.client import AsyncModbusTcpClient
 
+try:  # pragma: no cover - import path is stable across supported versions
+    from pymodbus.pdu import ExceptionResponse
+except ImportError:  # pragma: no cover - defensive
+    ExceptionResponse = ()  # type: ignore[assignment]
+
+from .const import MODBUS_RETRIES, MODBUS_TIMEOUT
+
 _LOGGER = logging.getLogger(__name__)
 
 # pymodbus renamed the unit/slave keyword from "slave" to "device_id" around
@@ -46,28 +53,61 @@ class HargassnerHub:
         self._client: AsyncModbusTcpClient | None = None
         self._lock = asyncio.Lock()
 
+    def _discard_client(self) -> None:
+        """Close and drop the current client.
+
+        Closing is essential: a merely dereferenced pymodbus client keeps its
+        own reconnect loop running in the background. Several of those pile up
+        over time and compete for the few TCP sessions the controller offers.
+        """
+        client, self._client = self._client, None
+        if client is None:
+            return
+        try:
+            client.close()
+        except Exception:  # noqa: BLE001 - best effort
+            pass
+
     async def _ensure_connected(self) -> AsyncModbusTcpClient:
         # The controller drops the TCP connection on some errors, so always
         # recreate a fresh client when we are not connected.
         if self._client is not None and self._client.connected:
             return self._client
-        if self._client is not None:
-            try:
-                self._client.close()
-            except Exception:  # noqa: BLE001 - best effort
-                pass
-        self._client = AsyncModbusTcpClient(self._host, port=self._port)
+        self._discard_client()
+        client = AsyncModbusTcpClient(
+            self._host,
+            port=self._port,
+            timeout=MODBUS_TIMEOUT,
+            retries=MODBUS_RETRIES,
+            reconnect_delay=0,  # no background auto-reconnect; we reconnect ourselves
+        )
+        self._client = client
         try:
-            ok = await self._client.connect()
+            ok = await client.connect()
         except Exception as err:  # noqa: BLE001
-            self._client = None
+            self._discard_client()
             raise ModbusConnectionError(
                 f"Cannot connect to {self._host}:{self._port}: {err}"
             ) from err
-        if not ok or not self._client.connected:
-            self._client = None
+        if not ok or not client.connected:
+            self._discard_client()
             raise ModbusConnectionError(f"Cannot connect to {self._host}:{self._port}")
-        return self._client
+        return client
+
+    def _check_response(self, response, context: str) -> None:
+        """Raise the matching error for a failed response.
+
+        Only an ``ExceptionResponse`` means the device actually answered and
+        rejected the request (e.g. illegal address) — everything else is a
+        transport failure, where the client must be dropped so the next request
+        reconnects instead of reusing a dead socket.
+        """
+        if not response.isError():
+            return
+        if ExceptionResponse and isinstance(response, ExceptionResponse):
+            raise ModbusDataError(f"{context}: {response}")
+        self._discard_client()
+        raise ModbusConnectionError(f"{context}: {response}")
 
     async def read_block(self, address: int, count: int) -> list[int]:
         """Read ``count`` holding registers starting at ``address``."""
@@ -78,10 +118,9 @@ class HargassnerHub:
                     address, count=count, **{_DEVICE_KW: self._slave}
                 )
             except Exception as err:  # noqa: BLE001 - transport/connection lost
-                self._client = None
+                self._discard_client()
                 raise ModbusConnectionError(f"read {address}+{count}: {err}") from err
-            if rr.isError():
-                raise ModbusDataError(f"read {address}+{count}: {rr}")
+            self._check_response(rr, f"read {address}+{count}")
             return list(rr.registers)
 
     async def write_register(self, address: int, value: int) -> None:
@@ -93,10 +132,9 @@ class HargassnerHub:
                     address, value, **{_DEVICE_KW: self._slave}
                 )
             except Exception as err:  # noqa: BLE001
-                self._client = None
+                self._discard_client()
                 raise ModbusConnectionError(f"write {address}={value}: {err}") from err
-            if rq.isError():
-                raise ModbusDataError(f"write {address}={value}: {rq}")
+            self._check_response(rq, f"write {address}={value}")
 
     async def write_registers(self, address: int, values: list[int]) -> None:
         """Write several consecutive holding registers (FC16)."""
@@ -107,20 +145,15 @@ class HargassnerHub:
                     address, list(values), **{_DEVICE_KW: self._slave}
                 )
             except Exception as err:  # noqa: BLE001
-                self._client = None
+                self._discard_client()
                 raise ModbusConnectionError(
                     f"write {address}={values}: {err}"
                 ) from err
-            if rq.isError():
-                raise ModbusDataError(f"write {address}={values}: {rq}")
+            self._check_response(rq, f"write {address}={values}")
 
     async def close(self) -> None:
-        if self._client is not None:
-            try:
-                self._client.close()
-            except Exception:  # noqa: BLE001
-                pass
-            self._client = None
+        async with self._lock:
+            self._discard_client()
 
 
 # --- value decoding -------------------------------------------------------
