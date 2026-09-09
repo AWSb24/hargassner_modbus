@@ -166,7 +166,7 @@ class HargassnerCoordinator(DataUpdateCoordinator[dict[str, object]]):
         value = decode(raw, reg.encoding, WORD_ORDER_BIG)
         if value is None:
             return None
-        if reg.encoding in ("int16", "int32") and reg.scale != 1:
+        if reg.encoding in ("int16", "uint16", "int32") and reg.scale != 1:
             return round(value * reg.scale, 4)
         if reg.encoding == "float32":
             return round(value, 3)

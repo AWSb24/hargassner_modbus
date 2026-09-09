@@ -170,6 +170,8 @@ def decode(regs: list[int], encoding: str, word_order_big: bool) -> float | int 
         return bool(regs[0])
     if encoding == "int16":
         return _to_signed16(regs[0])
+    if encoding == "uint16":
+        return regs[0]
     if encoding in ("int32", "float32"):
         if len(regs) < 2:
             return None

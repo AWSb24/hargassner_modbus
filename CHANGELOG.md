@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format is based on
 ## [0.2.1] - 2026-09-09
 
 ### Fixed
+- **Counters went negative above 3276.7 (e.g. "Lagerstand Brennstoff").** Every
+  DAQ-ANA register was decoded as a signed 16-bit word, so a value whose raw
+  word passes 32767 wrapped into the negative range — at the ×10 scale that is
+  a fuel store above 3276.7 kg. Quantities that cannot be negative but can
+  exceed that range (kg, kWh, l, h, Min — 53 registers) are now read as
+  unsigned, raising their ceiling to 6553.5. Temperatures keep signed decoding.
 - **Connection losses were misclassified as data errors.** pymodbus reports a
   broken transport as a returned error object rather than an exception, so a
   dead socket was kept and reused for every following register. Transport
