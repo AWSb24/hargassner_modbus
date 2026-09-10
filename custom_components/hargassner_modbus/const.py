@@ -27,6 +27,16 @@ DEFAULT_SCAN_INTERVAL = 30  # seconds
 DEFAULT_REQUEST_DELAY = 0  # milliseconds between single reads (0 = back-to-back)
 WRITE_REFRESH_DELAY = 10  # seconds; re-read after a write so the new state shows quickly
 
+# Transport tuning. The controller accepts only a few concurrent TCP sessions,
+# so pymodbus' own background auto-reconnect is disabled (reconnect_delay=0) and
+# reconnecting is done explicitly by the hub. With one request per register a
+# high retry count would stretch a single poll far beyond the scan interval.
+MODBUS_TIMEOUT = 3.0  # seconds per request
+MODBUS_RETRIES = 1    # pymodbus-internal retries per request
+# Abort the remaining reads of a poll after this many consecutive connection
+# errors, instead of running into the timeout once per register.
+MAX_CONSECUTIVE_CONN_ERRORS = 5
+
 PLATFORMS = ["sensor", "binary_sensor", "select", "number"]
 
 # FLOAT / INT32 word order. The Hargassner manual does not state endianness;

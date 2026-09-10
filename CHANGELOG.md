@@ -4,6 +4,31 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - 2026-09-10
+
+### Fixed
+- **Counters went negative above 3276.7 (e.g. "Lagerstand Brennstoff").** Every
+  DAQ-ANA register was decoded as a signed 16-bit word, so a value whose raw
+  word passes 32767 wrapped into the negative range — at the ×10 scale that is
+  a fuel store above 3276.7 kg. Quantities that cannot be negative but can
+  exceed that range (kg, kWh, l, h, Min — 53 registers) are now read as
+  unsigned, raising their ceiling to 6553.5. Temperatures keep signed decoding.
+- **Connection losses were misclassified as data errors.** pymodbus reports a
+  broken transport as a returned error object rather than an exception, so a
+  dead socket was kept and reused for every following register. Transport
+  failures are now told apart from real device exception responses.
+- **Leaked Modbus clients.** A client that hit an error was dereferenced but
+  never closed, leaving its background reconnect loop running. Those loops
+  accumulated and competed for the few TCP sessions the controller offers,
+  causing a permanent "Failed to connect / Repeating…" storm. Clients are now
+  closed explicitly, and pymodbus' own auto-reconnect is disabled
+  (`reconnect_delay=0`) since the hub reconnects itself.
+- **A failed poll could outlast the scan interval.** Request timeout and retries
+  are now bounded, and a poll aborts after several consecutive connection
+  errors instead of running into the timeout once per register. Component
+  presence (gate state) is retained across such an aborted poll, so entities
+  are no longer torn down by a temporary network outage.
+
 ## [0.2.0] - 2026-07-02
 
 ### Added
@@ -32,5 +57,6 @@ Initial release.
 - Delayed refresh after writes so new values appear quickly.
 - Floorplan dashboard (under `dashboards/`) that adapts to the installation.
 
+[0.2.1]: https://github.com/AWSb24/hargassner_modbus/releases/tag/v0.2.1
 [0.2.0]: https://github.com/AWSb24/hargassner_modbus/releases/tag/v0.2.0
 [0.1.0]: https://github.com/AWSb24/hargassner_modbus/releases/tag/v0.1.0

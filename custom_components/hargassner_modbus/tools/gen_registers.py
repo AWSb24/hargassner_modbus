@@ -90,6 +90,14 @@ def category(desc):
 # can be forced here; this override is applied last and wins.
 SCALE_OVERRIDES: dict[int, float] = {}
 
+# DAQ-ANA units whose value can never be negative but can exceed the signed
+# range. At the ×10 fixed-point scale a signed word tops out at 3276.7, so a
+# pellet store or a consumption counter above that wraps into a negative value.
+# These are read as unsigned; units that legitimately go negative (temperatures)
+# keep the signed decoding, and units that cannot overflow anyway are left
+# untouched.
+UNSIGNED_UNITS = {"kg", "kWh", "l", "h", "Min"}
+
 # Enum label overrides for registers where the CSV is missing the value labels.
 # Keyed by address -> {index: label}.
 ENUM_OVERRIDES: dict[int, dict[int, str]] = {
@@ -196,6 +204,9 @@ for r in rows[1:]:
         encoding = "wprog"
     else:
         encoding = "int16"
+
+    if encoding == "int16" and typ == "DAQ-ANA" and (unit or "").strip() in UNSIGNED_UNITS:
+        encoding = "uint16"
 
     if unit in UNIT_DC:
         unit, dc, state_class = UNIT_DC[unit]

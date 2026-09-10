@@ -28,7 +28,7 @@ class RegisterDef:
     type: str
     platform: str
     count: int
-    encoding: str  # int16 | int32 | float32 | bool
+    encoding: str  # int16 | uint16 | int32 | float32 | bool | tprog | wprog
     scale: float
     unit: str | None
     device_class: str | None

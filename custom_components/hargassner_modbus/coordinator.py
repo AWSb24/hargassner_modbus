@@ -10,7 +10,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import WORD_ORDER_BIG, WRITE_REFRESH_DELAY
+from .const import (
+    MAX_CONSECUTIVE_CONN_ERRORS,
+    WORD_ORDER_BIG,
+    WRITE_REFRESH_DELAY,
+)
 from .modbus_hub import (
     HargassnerHub,
     ModbusConnectionError,
@@ -85,9 +89,15 @@ class HargassnerCoordinator(DataUpdateCoordinator[dict[str, object]]):
         data: dict[str, object] = {}
         gate_active: dict[str, bool] = {}
         ok = conn_errors = skipped = 0
+        consecutive_conn_errors = 0
+        aborted = False
         attempted = False
 
         for reg in self._read_order:
+            if aborted:
+                gate_active[reg.key] = True
+                data[reg.key] = None
+                continue
             if not self._gate_allows_read(reg, data, gate_active):
                 gate_active[reg.key] = False
                 data[reg.key] = None
@@ -101,17 +111,27 @@ class HargassnerCoordinator(DataUpdateCoordinator[dict[str, object]]):
                 raw = await self.hub.read_block(reg.address, reg.count)
             except ModbusDataError:
                 # Defined but not readable (e.g. not installed): mark missing.
+                consecutive_conn_errors = 0
                 data[reg.key] = None
                 continue
             except ModbusConnectionError as err:
                 conn_errors += 1
+                consecutive_conn_errors += 1
                 data[reg.key] = None
                 _LOGGER.debug("Connection error reading %s: %s", reg.address, err)
+                if consecutive_conn_errors >= MAX_CONSECUTIVE_CONN_ERRORS:
+                    # The controller is unreachable; stop hammering it and let
+                    # the next scheduled poll retry, so one failed poll cannot
+                    # outlast the scan interval.
+                    aborted = True
                 continue
+            consecutive_conn_errors = 0
             ok += 1
             data[reg.key] = self._decode_register(reg, raw)
 
-        self.gate_active = gate_active
+        # Keep the previous presence decisions when the poll was cut short, so
+        # entities are not torn down over a temporary network outage.
+        self.gate_active = gate_active if not aborted else self.gate_active or gate_active
         if ok == 0:
             raise UpdateFailed(
                 f"No registers could be read ({conn_errors} connection errors)"
@@ -146,7 +166,7 @@ class HargassnerCoordinator(DataUpdateCoordinator[dict[str, object]]):
         value = decode(raw, reg.encoding, WORD_ORDER_BIG)
         if value is None:
             return None
-        if reg.encoding in ("int16", "int32") and reg.scale != 1:
+        if reg.encoding in ("int16", "uint16", "int32") and reg.scale != 1:
             return round(value * reg.scale, 4)
         if reg.encoding == "float32":
             return round(value, 3)
