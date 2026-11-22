@@ -45,8 +45,20 @@ folder and restart Home Assistant.
 
 ## Configuration
 Everything is set in the UI (config + options flow): network data, preset, polling
-interval, and – for the custom preset – categories and individual entities. After a
+intervals, and – for the custom preset – categories and individual entities. After a
 hardware change, reload the integration so it re-detects the installed components.
+
+Polling is tiered, because the controller answers one register at a time (~100 ms
+each) and roughly half of all registers are settings that rarely change:
+
+| Option | Default | Applies to |
+|---|---|---|
+| Polling interval for measured values | 60 s | temperatures, power, fuel level, states (`DAQ` registers) |
+| Polling interval for settings | 10 min | set points, modes, heating curves, schedules, component presence |
+| Pause between reads | 0 ms | every request; raise it if the controller struggles |
+
+Settings changed from Home Assistant are re-read right after the write. Settings
+changed at the boiler display appear with the next settings poll.
 
 ## Dashboard
 The [`dashboards/`](dashboards/) folder contains a Floorplan schematic (requires the

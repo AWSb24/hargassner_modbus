@@ -11,11 +11,13 @@ from .const import (
     CONF_ENABLED_CATEGORIES,
     CONF_EXCLUDED_KEYS,
     CONF_HOST,
+    CONF_PARAM_INTERVAL,
     CONF_PORT,
     CONF_PRESET,
     CONF_REQUEST_DELAY,
     CONF_SCAN_INTERVAL,
     CONF_SLAVE,
+    DEFAULT_PARAM_INTERVAL,
     DEFAULT_REQUEST_DELAY,
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_SLAVE,
@@ -61,6 +63,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     scan_interval = entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
     request_delay = entry.options.get(CONF_REQUEST_DELAY, DEFAULT_REQUEST_DELAY) / 1000
+    param_interval = entry.options.get(CONF_PARAM_INTERVAL, DEFAULT_PARAM_INTERVAL) * 60
     registers, gate_filter = await hass.async_add_executor_job(
         select_registers, entry.options
     )
@@ -68,7 +71,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hub = HargassnerHub(host, port, slave)
 
     coordinator = HargassnerCoordinator(
-        hass, entry, hub, registers, scan_interval, gate_filter, request_delay
+        hass, entry, hub, registers, scan_interval, gate_filter, request_delay,
+        param_interval,
     )
     # First refresh populates gate_active, which decides which entities to create.
     await coordinator.async_config_entry_first_refresh()

@@ -5,7 +5,8 @@ Config flow:
   2. preset  -> Automatisch / Basis / Komplett / Benutzerdefiniert
   3. categories / entities  -> only for the "Benutzerdefiniert" preset
 
-The options flow mirrors steps 2/3 and additionally exposes the scan interval.
+The options flow mirrors steps 2/3 and additionally exposes the polling
+intervals (measured values / settings) and the pause between reads.
 """
 from __future__ import annotations
 
@@ -34,11 +35,13 @@ from .const import (
     CONF_ENABLED_CATEGORIES,
     CONF_EXCLUDED_KEYS,
     CONF_HOST,
+    CONF_PARAM_INTERVAL,
     CONF_PORT,
     CONF_PRESET,
     CONF_REQUEST_DELAY,
     CONF_SCAN_INTERVAL,
     CONF_SLAVE,
+    DEFAULT_PARAM_INTERVAL,
     DEFAULT_PORT,
     DEFAULT_REQUEST_DELAY,
     DEFAULT_SCAN_INTERVAL,
@@ -228,12 +231,14 @@ class HargassnerOptionsFlow(OptionsFlow):
 
     def __init__(self) -> None:
         self._scan_interval = DEFAULT_SCAN_INTERVAL
+        self._param_interval = DEFAULT_PARAM_INTERVAL
         self._request_delay = DEFAULT_REQUEST_DELAY
         self._categories: list[str] = []
 
     def _base_options(self) -> dict[str, Any]:
         return {
             CONF_SCAN_INTERVAL: self._scan_interval,
+            CONF_PARAM_INTERVAL: self._param_interval,
             CONF_REQUEST_DELAY: self._request_delay,
         }
 
@@ -243,6 +248,7 @@ class HargassnerOptionsFlow(OptionsFlow):
         opts = self.config_entry.options
         if user_input is not None:
             self._scan_interval = user_input[CONF_SCAN_INTERVAL]
+            self._param_interval = user_input[CONF_PARAM_INTERVAL]
             self._request_delay = user_input[CONF_REQUEST_DELAY]
             preset = user_input[CONF_PRESET]
             if preset == PRESET_CUSTOM:
@@ -260,6 +266,10 @@ class HargassnerOptionsFlow(OptionsFlow):
                     CONF_SCAN_INTERVAL,
                     default=opts.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
                 ): vol.All(int, vol.Range(min=5, max=3600)),
+                vol.Required(
+                    CONF_PARAM_INTERVAL,
+                    default=opts.get(CONF_PARAM_INTERVAL, DEFAULT_PARAM_INTERVAL),
+                ): vol.All(int, vol.Range(min=1, max=1440)),
                 vol.Required(
                     CONF_REQUEST_DELAY,
                     default=opts.get(CONF_REQUEST_DELAY, DEFAULT_REQUEST_DELAY),

@@ -44,10 +44,11 @@
     "step": {
       "init": {
         "title": "Hargassner options",
-        "description": "Adjust the preset, polling interval and pause between register reads.",
+        "description": "Adjust the preset, the polling intervals and the pause between register reads. Measured values (temperatures, power, states) follow the polling interval; settings only change when edited, so they are re-read less often — changes made on the boiler display can take up to that long to appear. Changes made from Home Assistant are re-read immediately.",
         "data": {
           "preset": "Preset",
-          "scan_interval": "Polling interval (seconds)",
+          "scan_interval": "Polling interval for measured values (seconds)",
+          "param_interval": "Polling interval for settings (minutes)",
           "request_delay": "Pause between reads (milliseconds, 0 = none)"
         }
       },

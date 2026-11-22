@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-11-22
+
+### Added
+- **Tiered polling.** Measured values (`DAQ-ANA`/`DAQ-DIG`: temperatures, power,
+  fuel level, states) are polled at the regular interval; settings (set points,
+  modes, heating curves, schedules, component presence) are re-read only at a
+  separate, slower interval (option "Polling interval for settings", default
+  10 min) and keep their last value in between. With the Automatic preset this
+  roughly halves the length of a regular poll (~27 s instead of ~50 s for ~500
+  registers), so measured values refresh more often while the controller is
+  queried less.
+- A written setting is re-read in every poll until the controller has had time
+  to apply it, so changes made from Home Assistant still show up promptly.
+
+### Changed
+- Default polling interval for measured values raised from 30 s to 60 s.
+  Installations that have saved an interval in the options keep it.
+
 ## [0.2.1] - 2026-09-10
 
 ### Fixed
@@ -57,6 +75,7 @@ Initial release.
 - Delayed refresh after writes so new values appear quickly.
 - Floorplan dashboard (under `dashboards/`) that adapts to the installation.
 
+[0.3.0]: https://github.com/AWSb24/hargassner_modbus/releases/tag/v0.3.0
 [0.2.1]: https://github.com/AWSb24/hargassner_modbus/releases/tag/v0.2.1
 [0.2.0]: https://github.com/AWSb24/hargassner_modbus/releases/tag/v0.2.0
 [0.1.0]: https://github.com/AWSb24/hargassner_modbus/releases/tag/v0.1.0

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import timedelta
 
 from homeassistant.config_entries import ConfigEntry
@@ -39,6 +40,7 @@ class HargassnerCoordinator(DataUpdateCoordinator[dict[str, object]]):
         scan_interval: int,
         gate_filter: bool = True,
         request_delay: float = 0.0,
+        param_interval: float = 600.0,
     ) -> None:
         super().__init__(
             hass,
@@ -51,6 +53,13 @@ class HargassnerCoordinator(DataUpdateCoordinator[dict[str, object]]):
         self.registers = registers
         # optional pause (seconds) between individual reads to relieve the controller
         self._request_delay = request_delay
+        # Settings (non-live registers) are only re-read every param_interval
+        # seconds; in between, their last value is carried over.
+        self._param_interval = param_interval
+        self._params_read_at: float | None = None
+        # Written settings are re-read in every poll until one that started after
+        # the controller had time to apply the write (key -> settle deadline).
+        self._written: dict[str, float] = {}
         # When True, only entities of installed components (gate active) are
         # created; when False, every selected register gets an entity.
         self.gate_filter = gate_filter
@@ -86,14 +95,29 @@ class HargassnerCoordinator(DataUpdateCoordinator[dict[str, object]]):
         return depth
 
     async def _async_update_data(self) -> dict[str, object]:
+        started = time.monotonic()
+        full = (
+            self._params_read_at is None
+            or started - self._params_read_at >= self._param_interval
+        )
+        prev_data = self.data or {}
+        prev_gate = self.gate_active
         data: dict[str, object] = {}
         gate_active: dict[str, bool] = {}
-        ok = conn_errors = skipped = 0
+        read_keys: set[str] = set()
+        ok = conn_errors = skipped = carried = 0
         consecutive_conn_errors = 0
         aborted = False
         attempted = False
 
         for reg in self._read_order:
+            if not (full or reg.live or reg.key in self._written):
+                # A setting between parameter reads: it only changes when edited,
+                # so keep the last value (and presence) instead of polling it.
+                data[reg.key] = prev_data.get(reg.key)
+                gate_active[reg.key] = prev_gate.get(reg.key, True)
+                carried += 1
+                continue
             if aborted:
                 gate_active[reg.key] = True
                 data[reg.key] = None
@@ -127,17 +151,25 @@ class HargassnerCoordinator(DataUpdateCoordinator[dict[str, object]]):
                 continue
             consecutive_conn_errors = 0
             ok += 1
+            read_keys.add(reg.key)
             data[reg.key] = self._decode_register(reg, raw)
 
         # Keep the previous presence decisions when the poll was cut short, so
         # entities are not torn down over a temporary network outage.
         self.gate_active = gate_active if not aborted else self.gate_active or gate_active
+        for key in [k for k, settled in self._written.items()
+                    if k in read_keys and started >= settled]:
+            del self._written[key]
         if ok == 0:
             raise UpdateFailed(
                 f"No registers could be read ({conn_errors} connection errors)"
             )
-        if skipped:
-            _LOGGER.debug("Skipped %d registers via gate logic", skipped)
+        if full and not aborted:
+            self._params_read_at = started
+        _LOGGER.debug(
+            "Poll (%s): %d read, %d carried, %d skipped via gate logic",
+            "full" if full else "live", ok, carried, skipped,
+        )
         return data
 
     def _gate_allows_read(self, reg, data, gate_active) -> bool:
@@ -175,16 +207,17 @@ class HargassnerCoordinator(DataUpdateCoordinator[dict[str, object]]):
     async def async_write(self, reg: RegisterDef, raw_value: int) -> None:
         """Write a single register (FC6), then refresh."""
         await self.hub.write_register(reg.address, raw_value)
-        await self._refresh_after_write()
+        await self._refresh_after_write(reg)
 
     async def async_write_schedule(self, reg: RegisterDef, words: list[int]) -> None:
         """Write a multi-register schedule (FC16), then refresh."""
         await self.hub.write_registers(reg.address, words)
-        await self._refresh_after_write()
+        await self._refresh_after_write(reg)
 
-    async def _refresh_after_write(self) -> None:
+    async def _refresh_after_write(self, reg: RegisterDef) -> None:
         """Refresh now and again shortly after, since the controller needs a few
         seconds to reflect a written value."""
+        self._written[reg.key] = time.monotonic() + WRITE_REFRESH_DELAY
         await self.async_request_refresh()
 
         async def _delayed_refresh(_now) -> None:

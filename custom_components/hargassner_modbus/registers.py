@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
+from .const import LIVE_TYPES
+
 _DATA_FILE = Path(__file__).parent / "registers.json"
 
 
@@ -42,6 +44,11 @@ class RegisterDef:
     min: float | None = None
     max: float | None = None
     step: float | None = None
+
+    @property
+    def live(self) -> bool:
+        """Whether the controller changes this value on its own."""
+        return self.type in LIVE_TYPES
 
     @property
     def options_by_label(self) -> dict[str, int]:
